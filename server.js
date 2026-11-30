@@ -5,7 +5,7 @@ const app = express();
 app.use(express.urlencoded({ extended: false })); // AT sends form data, not JSON
 
 app.post("/api/ussd/callback", (req, res) => {
-  const { sessionId, serviceCode, phoneNumber, text = "" } = req.body;
+  const { sessionId, serviceCode, phoneNumber, text = "" } = req.body || {};
   const steps = text === "" ? [] : text.split("*");
   let response;
 
