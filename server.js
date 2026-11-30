@@ -5,6 +5,7 @@ const app = express();
 app.use(express.urlencoded({ extended: false })); // AT sends form data, not JSON
 
 app.post("/api/ussd/callback", (req, res) => {
+  console.log("query:", req.query, "body:", req.body);
   const { sessionId, serviceCode, phoneNumber, text = "" } = req.body || {};
   const steps = text === "" ? [] : text.split("*");
   let response;
@@ -20,7 +21,7 @@ app.post("/api/ussd/callback", (req, res) => {
   } else if (steps[0] === "2") {
     if (steps.length === 1) {
       response = `CON Enter amount (KES):`;
-    } else if (steps.length === 2) {
+    } else {
       const amount = parseInt(steps[1], 10);
       if (!amount || amount < 10) {
         response = `END Invalid amount.`;
