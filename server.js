@@ -2,11 +2,44 @@
 const express = require("express");
 const app = express();
 
-app.use(express.urlencoded({ extended: false })); // AT sends form data, not JSON
+// Accept whatever the gateway sends: form data, JSON, or raw text
+app.use(express.urlencoded({ extended: false }));
+app.use(express.json({ type: ["application/json", "*/json", "*/*+json"] }));
+app.use(express.text({ type: () => true })); // anything else -> raw string
 
-app.post("/api/ussd/callback", (req, res) => {
-  console.log("query:", req.query, "body:", req.body);
-  const { sessionId, serviceCode, phoneNumber, text = "" } = req.body || {};
+function parseBody(req) {
+  let body = req.body;
+  if (typeof body === "string") {
+    const raw = body.trim();
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = Object.fromEntries(new URLSearchParams(raw));
+    }
+  }
+  const merged = { ...(req.query || {}), ...(body && typeof body === "object" ? body : {}) };
+
+  // Normalise field names: different gateways (Africa's Talking, Celcom, ...) use different keys
+  const lower = {};
+  for (const [k, v] of Object.entries(merged)) lower[k.toLowerCase().replace(/[_-]/g, "")] = v;
+  const pick = (...keys) => keys.map((k) => lower[k]).find((v) => v !== undefined);
+
+  return {
+    sessionId: pick("sessionid", "session", "sid"),
+    serviceCode: pick("servicecode", "ussdcode", "shortcode", "code"),
+    phoneNumber: pick("phonenumber", "msisdn", "mobile", "phone"),
+    text: String(pick("text", "input", "ussdstring", "userdata", "message", "response") ?? ""),
+  };
+}
+
+app.all("/api/ussd/callback", (req, res) => {
+  console.log(
+    "method:", req.method,
+    "content-type:", req.headers["content-type"],
+    "query:", req.query,
+    "body:", req.body
+  );
+  const { sessionId, serviceCode, phoneNumber, text = "" } = parseBody(req);
   const steps = text === "" ? [] : text.split("*");
   let response;
 
