@@ -32,6 +32,36 @@ function parseBody(req) {
   };
 }
 
+// Session tracking. Gateways differ:
+//  - Africa's Talking: first text is "", then cumulative ("2", "2*50")
+//  - Celcom: first INPUT is the dialed extension (e.g. "39" for *265*39#), and later
+//    inputs may be cumulative ("39*2*50") or only the latest entry ("2", then "50")
+const sessions = new Map(); // sessionId -> { prefix, history, updated }
+const SESSION_TTL_MS = 5 * 60 * 1000;
+
+function getSteps(sessionId, text) {
+  const now = Date.now();
+  for (const [id, s] of sessions) if (now - s.updated > SESSION_TTL_MS) sessions.delete(id);
+
+  const parts = (t) => (t === "" ? [] : t.split("*"));
+  const key = sessionId || "no-session";
+  let s = sessions.get(key);
+
+  if (!s) {
+    // First request of the session: whatever came in is the dial prefix
+    s = { prefix: text, history: [], updated: now };
+    sessions.set(key, s);
+  } else if (s.prefix === "") {
+    s.history = parts(text); // cumulative, no prefix (Africa's Talking)
+  } else if (text.startsWith(s.prefix + "*")) {
+    s.history = parts(text.slice(s.prefix.length + 1)); // cumulative with prefix
+  } else {
+    s.history.push(...parts(text)); // latest input only
+  }
+  s.updated = now;
+  return [...s.history];
+}
+
 app.all("/api/ussd/callback", (req, res) => {
   console.log(
     "method:", req.method,
@@ -40,10 +70,10 @@ app.all("/api/ussd/callback", (req, res) => {
     "body:", req.body
   );
   const { sessionId, serviceCode, phoneNumber, text = "" } = parseBody(req);
-  const steps = text === "" ? [] : text.split("*");
+  const steps = getSteps(sessionId, text);
   let response;
 
-  if (steps.length === 2) {
+  if (steps.length === 0) {
     response = `CON Welcome
 1. Check balance
 2. Buy airtime
@@ -70,6 +100,9 @@ app.all("/api/ussd/callback", (req, res) => {
   } else {
     response = `END Invalid option.`;
   }
+
+  if (response.startsWith("END")) sessions.delete(sessionId || "no-session");
+  console.log("steps:", steps, "->", response.split("\n")[0]);
 
   res.set("Content-Type", "text/plain");
   res.send(response);
