@@ -51,6 +51,8 @@ function getSteps(sessionId, text) {
     // First request of the session: whatever came in is the dial prefix
     s = { prefix: text, history: [], updated: now };
     sessions.set(key, s);
+  } else if (text === s.prefix) {
+    s.history = []; // gateway resent the opening request (e.g. retry after a slow reply)
   } else if (s.prefix === "") {
     s.history = parts(text); // cumulative, no prefix (Africa's Talking)
   } else if (text.startsWith(s.prefix + "*")) {
