@@ -43,7 +43,7 @@ app.all("/api/ussd/callback", (req, res) => {
   const steps = text === "" ? [] : text.split("*");
   let response;
 
-  if (steps.length === 0) {
+  if (steps.length === 2) {
     response = `CON Welcome
 1. Check balance
 2. Buy airtime
